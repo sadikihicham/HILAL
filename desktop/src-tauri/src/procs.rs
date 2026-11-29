@@ -96,6 +96,11 @@ impl ProcSampler {
         let elapsed = self.last.map(|t| (now - t).as_secs_f64()).unwrap_or(0.0);
         self.last = Some(now);
 
+        // Guard the actual rolling sample, not just the later display snapshot.
+        // A PID discovered during this refresh becomes actionable on the next poll.
+        let mut identities: std::collections::HashMap<_, _> = system.processes().keys()
+            .filter_map(|pid| crate::process_identity::read(pid.as_u32()).map(|identity| (*pid, identity)))
+            .collect();
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
 
         let self_pid = sysinfo::get_current_pid().ok();
@@ -159,18 +164,16 @@ impl ProcSampler {
         // still describe the previous owner of a PID when the token is read.
         let mut visible = sysinfo::System::new();
         let pids: Vec<_> = items.iter().map(|item| Pid::from_u32(item.pid)).collect();
-        let identities: Vec<_> = items.iter()
-            .map(|item| crate::process_identity::read(item.pid))
-            .collect();
         visible.refresh_processes_specifics(
             ProcessesToUpdate::Some(&pids),
             true,
             ProcessRefreshKind::nothing().with_user(UpdateKind::Always),
         );
 
-        for (item, identity) in items.iter_mut().zip(identities) {
-            let Some(proc) = visible.process(Pid::from_u32(item.pid)) else { continue };
-            let Some(identity) = stable_identity(identity, crate::process_identity::read(item.pid))
+        for item in &mut items {
+            let pid = Pid::from_u32(item.pid);
+            let Some(proc) = visible.process(pid) else { continue };
+            let Some(identity) = stable_identity(identities.remove(&pid), crate::process_identity::read(item.pid))
             else {
                 continue;
             };
