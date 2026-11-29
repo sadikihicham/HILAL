@@ -34,12 +34,8 @@ const PROC_LIMIT = 200;
 // Anti-rafale sur la recherche : sans cela, chaque frappe déclencherait une énumération
 // complète des processus.
 const FILTER_DEBOUNCE_MS = 250;
-// 🔴 Garde-fou de la SEULE action destructive de l'app. La confirmation apparaît
-// exactement SOUS le curseur, à la place du bouton qui vient d'être cliqué : un
-// double-clic — deux événements à moins de ~250 ms sur un pixel immobile — l'activait
-// donc sans que la question ait pu être lue. Les clés de réconciliation React ne
-// suffisent PAS : elles font remplacer le nœud, mais dans un vrai navigateur le second
-// clic atteint le nœud de remplacement. La défense doit être temporelle.
+// Le bouton de confirmation reste sous le curseur après le premier clic.
+// Le délai bloque les clics trop rapprochés même si le webview les compte séparément.
 const CONFIRM_ARM_MS = 400;
 const HISTORY_MAX = 60;  // 60 points à 1 Hz = la « fenêtre 60 s » annotée sur le graphique.
 const CHART_W = 460;
@@ -668,9 +664,9 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
                     }
                     return (
                       <button key="confirm" className="hud-primary" disabled={busyPid === p.pid}
-                        onClick={() => {
-                          // Le second clic d’un double-clic ne confirme pas l’arrêt.
-                          if (Date.now() - confirm.at < CONFIRM_ARM_MS) return;
+                        onClick={(event) => {
+                          // Le système peut reconnaître un double-clic au-delà de notre délai.
+                          if (event.detail > 1 || Date.now() - confirm.at < CONFIRM_ARM_MS) return;
                           onKill(confirm.pid, confirm.force, confirm.processIdentity);
                           setConfirm(null);
                         }}

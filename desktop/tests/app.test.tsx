@@ -510,6 +510,15 @@ describe('la confirmation d’arrêt ne doit pas pouvoir être contournée', () 
     expect(screen.getByText(/Demander à ce processus de quitter/)).toBeTruthy();
   });
 
+  it('ignore un clic signalé comme second clic même après le délai minimal', async () => {
+    await ouvrir();
+    fireEvent.click(screen.getByText('Forcer'), { detail: 1 });
+    avancer(450);
+    fireEvent.click(screen.getByRole('button', { name: 'Forcer ✓' }), { detail: 2 });
+    expect(box.kills).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Forcer ✓' })).toBeTruthy();
+  });
+
   it('une confirmation DÉLIBÉRÉE (après lecture) passe normalement', async () => {
     await ouvrir();
     fireEvent.click(screen.getByText('Quitter'));
