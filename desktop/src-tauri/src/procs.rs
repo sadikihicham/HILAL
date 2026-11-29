@@ -263,26 +263,30 @@ pub fn kill(system: &sysinfo::System, pid: u32, force: bool, expected_identity: 
         KillOutcome { ok, reason: reason.into() }
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
     {
-        let proc = system.process(key).expect("process checked above");
-        let Some(identity) = crate::process_identity::read(pid) else {
-            return KillOutcome { ok: false, reason: "killNoIdentity".into() };
+        let result = (|| {
+            let target = crate::process_identity::Target::open(pid, force)
+                .map_err(windows_stop_error)?;
+            if target.identity().map_err(windows_stop_error)? != expected_identity {
+                return Err("killChanged");
+            }
+            if !force {
+                return Err("killNoSignal");
+            }
+            target.terminate().map_err(windows_stop_error)
+        })();
+        let (ok, reason) = match result {
+            Ok(()) => (true, "killForced"),
+            Err(reason) => (false, reason),
         };
-        if identity != expected_identity {
-            return KillOutcome { ok: false, reason: "killChanged".into() };
-        }
-        if force {
-            return match proc.kill() {
-                true => KillOutcome { ok: true, reason: "killForced".into() },
-                false => KillOutcome { ok: false, reason: "killDenied".into() },
-            };
-        }
-        match proc.kill_with(sysinfo::Signal::Term) {
-            Some(true) => KillOutcome { ok: true, reason: "killSent".into() },
-            Some(false) => KillOutcome { ok: false, reason: "killDenied".into() },
-            None => KillOutcome { ok: false, reason: "killNoSignal".into() },
-        }
+        KillOutcome { ok, reason: reason.into() }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    {
+        let _ = force;
+        KillOutcome { ok: false, reason: "killNoIdentity".into() }
     }
 }
 
@@ -294,6 +298,16 @@ fn bound_signal_error(error: std::io::Error) -> &'static str {
         Some(libc::ENOSYS | libc::ENOTSUP) => "killSafeUnavailable",
         _ if error.kind() == ErrorKind::Unsupported => "killSafeUnavailable",
         _ if error.kind() == ErrorKind::InvalidData => "killNoIdentity",
+        _ => "killDenied",
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_stop_error(error: std::io::Error) -> &'static str {
+    const ERROR_INVALID_PARAMETER: i32 = 87;
+    match error.raw_os_error() {
+        Some(ERROR_INVALID_PARAMETER) => "killGone",
+        _ if error.kind() == std::io::ErrorKind::InvalidData => "killNoIdentity",
         _ => "killDenied",
     }
 }
@@ -354,6 +368,14 @@ mod tests {
                 assert_eq!(refusal.reason, reason);
                 assert!(enfant.try_wait().unwrap().is_none(), "le témoin doit rester vivant");
             }
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let graceful = kill(&system, pid, false, &identity);
+            assert!(!graceful.ok);
+            assert_eq!(graceful.reason, "killNoSignal");
+            assert!(enfant.try_wait().unwrap().is_none());
         }
 
         let ok = kill(&system, pid, true, &identity);

@@ -344,7 +344,8 @@ L'interface, elle, **avertit** (processus système critique, processus d'un autr
 utilisateur) et exige une **confirmation à deux temps** dans la ligne — pas de
 `window.confirm`, qui bloquerait le webview et gèlerait le sondage. Windows ne connaît pas
 `SIGTERM` : l'arrêt doux y renvoie un message explicite au lieu de se rabattre en douce sur
-un arrêt forcé.
+un arrêt forcé. L’arrêt forcé vérifie l’identité et appelle `TerminateProcess`
+sur le même handle Windows.
 
 Sous macOS, le noyau valide la génération du PID lors de l’envoi du signal. Sous Linux,
 HILAL vérifie et signale le même descripteur de processus via `pidfd_send_signal`
