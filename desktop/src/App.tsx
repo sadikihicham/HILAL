@@ -645,37 +645,40 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
                 <div style={st.procCell}><span style={st.procNum}>{io > 0 ? fmtRate(io) : '—'}</span></div>
 
                 <div style={st.procActions}>
-                  {pending ? (
-                    <>
+                  {/* L’action choisie garde sa colonne. Un double-clic au même
+                      endroit ne peut donc pas atteindre « Annuler ». */}
+                  {[false, true].map((force) => {
+                    const label = t(force ? 'forceQuitProc' : 'quitProc', lang);
+                    if (!pending) {
+                      return (
+                        <button key={force ? 'ask-force' : 'ask-quit'} className="hud-hoverable"
+                          disabled={!identity} title={!identity ? t('killNoIdentity', lang) : undefined}
+                          onClick={() => identity && setConfirm({ pid: p.pid, processIdentity: identity, force, at: Date.now() })}
+                          style={{ ...st.procBtn, color: force ? th.crit : warn ? th.warn : th.textLabel }}>
+                          {label}
+                        </button>
+                      );
+                    }
+                    if (confirm.force !== force) {
+                      return (
+                        <button key="cancel" className="hud-hoverable" onClick={() => setConfirm(null)} style={st.procBtn}>
+                          {t('confirmCancel', lang)}
+                        </button>
+                      );
+                    }
+                    return (
                       <button key="confirm" className="hud-primary" disabled={busyPid === p.pid}
                         onClick={() => {
-                          // Trop tôt après l'armement = second clic d'un double-clic, pas
-                          // une décision. On l'ignore silencieusement plutôt que d'exécuter.
+                          // Le second clic d’un double-clic ne confirme pas l’arrêt.
                           if (Date.now() - confirm.at < CONFIRM_ARM_MS) return;
                           onKill(confirm.pid, confirm.force, confirm.processIdentity);
                           setConfirm(null);
                         }}
-                        style={{ ...st.procBtn, background: confirm.force ? th.crit : ac.acc, color: ac.onAcc }}>
-                        {t(confirm.force ? 'forceQuitProc' : 'quitProc', lang)} ✓
+                        style={{ ...st.procBtn, background: force ? th.crit : ac.acc, color: ac.onAcc }}>
+                        {label} ✓
                       </button>
-                      <button key="cancel" className="hud-hoverable" onClick={() => setConfirm(null)} style={st.procBtn}>
-                        {t('confirmCancel', lang)}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {/* Clés distinctes de celles de la branche « confirmer » : React
-                          DÉTRUIT ces nœuds au lieu de les recycler en boutons d'arrêt. */}
-                      <button key="ask-quit" className="hud-hoverable"
-                        disabled={!identity} title={!identity ? t('killNoIdentity', lang) : undefined}
-                        onClick={() => identity && setConfirm({ pid: p.pid, processIdentity: identity, force: false, at: Date.now() })}
-                        style={{ ...st.procBtn, ...(warn ? { color: th.warn } : null) }}>{t('quitProc', lang)}</button>
-                      <button key="ask-force" className="hud-hoverable"
-                        disabled={!identity} title={!identity ? t('killNoIdentity', lang) : undefined}
-                        onClick={() => identity && setConfirm({ pid: p.pid, processIdentity: identity, force: true, at: Date.now() })}
-                        style={{ ...st.procBtn, color: th.crit }}>{t('forceQuitProc', lang)}</button>
-                    </>
-                  )}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1413,7 +1416,7 @@ function makeStyles(th: Theme, rtl: boolean) {
     procTag: { ...micro, letterSpacing: '.1em', whiteSpace: 'nowrap' } as CSSProperties,
     procCell: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } as CSSProperties,
     procNum: { fontFamily: MONO, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', color: th.textPrimary } as CSSProperties,
-    procActions: { display: 'flex', gap: 6, justifyContent: 'flex-end' } as CSSProperties,
+    procActions: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 } as CSSProperties,
     procBtn: {
       border: 0, cursor: 'pointer', padding: '7px 11px', background: th.panelSoft, color: th.textLabel,
       ...micro, letterSpacing: '.1em', boxShadow: `inset 0 0 0 1px ${th.hairlineSoft}`, clipPath: cut(6, rtl),

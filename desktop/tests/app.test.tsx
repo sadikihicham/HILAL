@@ -483,24 +483,21 @@ describe('la confirmation d’arrêt ne doit pas pouvoir être contournée', () 
   beforeEach(() => { horloge = 1_000_000; vi.spyOn(Date, 'now').mockImplementation(() => horloge); });
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('un DOUBLE-CLIC sur « Quitter » ne tue pas', async () => {
+  it.each(['Quitter', 'Forcer'])('un double-clic sur « %s » laisse la confirmation ouverte', async (action) => {
     await ouvrir();
-    // Même référence de nœud entre les deux clics : exactement ce que produit un
-    // double-clic réel sur un pixel immobile.
-    const bouton = screen.getByText('Quitter');
-    fireEvent.click(bouton);
-    avancer(80);
-    fireEvent.click(bouton);
-    expect(box.kills).toHaveLength(0);
-  });
+    const bouton = screen.getByRole('button', { name: action });
+    const boutons = within(bouton.parentElement!);
+    const emplacement = boutons.getAllByRole('button').indexOf(bouton);
 
-  it('un double-clic sur « Forcer » ne tue pas non plus', async () => {
-    await ouvrir();
-    const bouton = screen.getByText('Forcer');
     fireEvent.click(bouton);
     avancer(80);
-    fireEvent.click(bouton);
+    // Le premier clic remplace les nœuds. Le second touche le même emplacement,
+    // qui doit rester celui de l’action choisie, jamais celui d’« Annuler ».
+    fireEvent.click(boutons.getAllByRole('button')[emplacement]);
+
     expect(box.kills).toHaveLength(0);
+    expect(boutons.getByRole('button', { name: `${action} ✓` })).toBeTruthy();
+    expect(boutons.getByRole('button', { name: 'Annuler' })).toBeTruthy();
   });
 
   it('cliquer « ✓ » trop vite après l’armement est ignoré, même sur un autre nœud', async () => {
