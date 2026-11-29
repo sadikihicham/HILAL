@@ -80,6 +80,7 @@ const S: Record<Lang, Record<string, string>> = {
     killChanged: 'Ce numéro désigne désormais un autre processus — rien n’a été arrêté',
     killSelf: 'HILAL ne peut pas s’arrêter lui-même — utilisez « Quitter » dans la barre d’état',
     killNoSignal: 'Arrêt propre indisponible sur cette plateforme — utilisez « Forcer »',
+    killSafeUnavailable: 'Arrêt sécurisé indisponible sur ce système — rien n’a été arrêté',
     killNoIdentity: 'Identité du processus indisponible — rien n’a été arrêté',
 
     // Thermique
@@ -164,6 +165,7 @@ const S: Record<Lang, Record<string, string>> = {
     killChanged: 'That number now refers to a different process — nothing was stopped',
     killSelf: 'HILAL cannot quit itself — use “Quit” in the status bar menu',
     killNoSignal: 'Graceful quit unavailable on this platform — use “Force”',
+    killSafeUnavailable: 'Safe process signaling is unavailable on this system — nothing was stopped',
     killNoIdentity: 'Process identity unavailable — nothing was stopped',
 
     thermal: 'Thermal', temperature: 'Temperature',
@@ -246,6 +248,7 @@ const S: Record<Lang, Record<string, string>> = {
     killChanged: 'صار هذا الرقم يشير إلى عملية أخرى — لم يتم إيقاف شيء',
     killSelf: 'لا يستطيع HILAL إنهاء نفسه — استخدم «إنهاء» في قائمة شريط الحالة',
     killNoSignal: 'الإنهاء اللطيف غير متاح على هذه المنصة — استخدم «إجبار»',
+    killSafeUnavailable: 'الإيقاف الآمن غير متاح على هذا النظام — لم يتم إيقاف شيء',
     killNoIdentity: 'تعذّر التحقق من هوية العملية — لم يتم إيقاف شيء',
 
     thermal: 'الحرارة', temperature: 'درجة الحرارة',
