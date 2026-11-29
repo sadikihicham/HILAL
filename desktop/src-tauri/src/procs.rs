@@ -14,7 +14,7 @@
 // est ouverte. Fermer la vue supprime intégralement ce coût.
 
 use serde::Serialize;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, UpdateKind, Users};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind, Users};
 
 use crate::energy::EnergyMeter;
 
@@ -231,7 +231,7 @@ pub struct KillOutcome {
     pub reason: String,
 }
 
-/// Compare l’identité native en direct juste avant de demander l’arrêt.
+/// Vérifie l’identité de l’instance confirmée avant de demander son arrêt.
 pub fn kill(system: &sysinfo::System, pid: u32, force: bool, expected_identity: &str) -> KillOutcome {
     let key = Pid::from_u32(pid);
     if sysinfo::get_current_pid().ok() == Some(key) {
@@ -240,32 +240,61 @@ pub fn kill(system: &sysinfo::System, pid: u32, force: bool, expected_identity: 
         // dans le menu de la barre d'état pour ça.
         return KillOutcome { ok: false, reason: "killSelf".into() };
     }
-    let Some(proc) = system.process(key) else {
+    if system.process(key).is_none() {
         return KillOutcome { ok: false, reason: "killGone".into() };
-    };
+    }
     if expected_identity.is_empty() {
         return KillOutcome { ok: false, reason: "killNoIdentity".into() };
     }
-    let Some(identity) = crate::process_identity::read(pid) else {
-        return KillOutcome { ok: false, reason: "killNoIdentity".into() };
-    };
-    if identity != expected_identity {
-        return KillOutcome { ok: false, reason: "killChanged".into() };
-    }
-    if force {
-        // SIGKILL / TerminateProcess : non interceptable, travail non enregistré perdu.
-        return match proc.kill() {
-            true => KillOutcome { ok: true, reason: "killForced".into() },
-            false => KillOutcome { ok: false, reason: "killDenied".into() },
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use crate::process_identity::Target;
+        let result = (|| {
+            let target = Target::open(pid).map_err(bound_signal_error)?;
+            if target.identity().map_err(bound_signal_error)? != expected_identity {
+                return Err("killChanged");
+            }
+            target.signal(force).map_err(bound_signal_error)
+        })();
+        let (ok, reason) = match result {
+            Ok(()) => (true, if force { "killForced" } else { "killSent" }),
+            Err(reason) => (false, reason),
         };
+        KillOutcome { ok, reason: reason.into() }
     }
-    match proc.kill_with(Signal::Term) {
-        Some(true) => KillOutcome { ok: true, reason: "killSent".into() },
-        Some(false) => KillOutcome { ok: false, reason: "killDenied".into() },
-        // Windows ne connaît pas SIGTERM : sysinfo renvoie None. On ne se rabat PAS en
-        // douce sur un arrêt forcé — l'utilisateur a demandé un arrêt propre, on lui
-        // dit que seule la version forcée existe ici.
-        None => KillOutcome { ok: false, reason: "killNoSignal".into() },
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let proc = system.process(key).expect("process checked above");
+        let Some(identity) = crate::process_identity::read(pid) else {
+            return KillOutcome { ok: false, reason: "killNoIdentity".into() };
+        };
+        if identity != expected_identity {
+            return KillOutcome { ok: false, reason: "killChanged".into() };
+        }
+        if force {
+            return match proc.kill() {
+                true => KillOutcome { ok: true, reason: "killForced".into() },
+                false => KillOutcome { ok: false, reason: "killDenied".into() },
+            };
+        }
+        match proc.kill_with(sysinfo::Signal::Term) {
+            Some(true) => KillOutcome { ok: true, reason: "killSent".into() },
+            Some(false) => KillOutcome { ok: false, reason: "killDenied".into() },
+            None => KillOutcome { ok: false, reason: "killNoSignal".into() },
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn bound_signal_error(error: std::io::Error) -> &'static str {
+    use std::io::ErrorKind;
+    match error.raw_os_error() {
+        Some(libc::ESRCH | libc::ENOENT) => "killGone",
+        Some(libc::ENOSYS | libc::ENOTSUP) => "killSafeUnavailable",
+        _ if error.kind() == ErrorKind::Unsupported => "killSafeUnavailable",
+        _ if error.kind() == ErrorKind::InvalidData => "killNoIdentity",
+        _ => "killDenied",
     }
 }
 

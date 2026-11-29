@@ -338,13 +338,18 @@ Aucun système d'exploitation n'expose de wattage par processus en API publique 
 
 ### Arrêt de processus
 
-`kill_process(pid, force)` — `SIGTERM` (arrêt doux) ou `SIGKILL`/`TerminateProcess` (forcé).
+`kill_process(pid, force, processIdentity)` — `SIGTERM` (arrêt doux) ou `SIGKILL`/`TerminateProcess` (forcé).
 **Aucune liste noire côté backend** : le système d'exploitation reste seul juge des droits.
 L'interface, elle, **avertit** (processus système critique, processus d'un autre
 utilisateur) et exige une **confirmation à deux temps** dans la ligne — pas de
 `window.confirm`, qui bloquerait le webview et gèlerait le sondage. Windows ne connaît pas
 `SIGTERM` : l'arrêt doux y renvoie un message explicite au lieu de se rabattre en douce sur
 un arrêt forcé.
+
+Sous macOS, le noyau valide la génération du PID lors de l’envoi du signal. Sous Linux,
+HILAL vérifie et signale le même descripteur de processus via `pidfd_send_signal`
+(Linux 5.1 ou ultérieur). Si le système ne fournit pas l’interface requise, l’arrêt
+est refusé.
 
 ### Icône de barre d'état
 
