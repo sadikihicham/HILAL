@@ -567,7 +567,7 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
   const { st, th, ac, lang } = c;
   // Confirmation À DEUX TEMPS, portée par la ligne elle-même. Pas de `window.confirm` :
   // une modale native bloque le webview et gèlerait le sondage en arrière-plan.
-  const [confirm, setConfirm] = useState<{ pid: number; force: boolean; at: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ pid: number; startTime: number; force: boolean; at: number } | null>(null);
   const [openPid, setOpenPid] = useState<number | null>(null);
 
   const sortBtn = (id: ProcSort, label: string) => (
@@ -609,11 +609,11 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
           const critical = isCriticalProcess(p.name, p.pid);
           const cpuFrac = clamp01(p.cpu / 100);
           const io = p.diskRead + p.diskWrite;
-          const pending = confirm?.pid === p.pid;
+          const pending = confirm?.pid === p.pid && confirm.startTime === p.startTime;
           const open = openPid === p.pid;
           const warn = critical || !p.mine;
           return (
-            <div key={p.pid} style={st.procRowWrap}>
+            <div key={`${p.pid}:${p.startTime}`} style={st.procRowWrap}>
               <div className="hud-row" style={st.procRow}>
                 <button className="hud-hoverable" onClick={() => setOpenPid(open ? null : p.pid)}
                   style={st.procNameBtn} title={String(p.pid)}>
@@ -651,7 +651,7 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
                           // Trop tôt après l'armement = second clic d'un double-clic, pas
                           // une décision. On l'ignore silencieusement plutôt que d'exécuter.
                           if (Date.now() - confirm.at < CONFIRM_ARM_MS) return;
-                          onKill(p.pid, confirm.force, p.startTime);
+                          onKill(confirm.pid, confirm.force, confirm.startTime);
                           setConfirm(null);
                         }}
                         style={{ ...st.procBtn, background: confirm.force ? th.crit : ac.acc, color: ac.onAcc }}>
@@ -666,10 +666,10 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
                       {/* Clés distinctes de celles de la branche « confirmer » : React
                           DÉTRUIT ces nœuds au lieu de les recycler en boutons d'arrêt. */}
                       <button key="ask-quit" className="hud-hoverable"
-                        onClick={() => setConfirm({ pid: p.pid, force: false, at: Date.now() })}
+                        onClick={() => setConfirm({ pid: p.pid, startTime: p.startTime, force: false, at: Date.now() })}
                         style={{ ...st.procBtn, ...(warn ? { color: th.warn } : null) }}>{t('quitProc', lang)}</button>
                       <button key="ask-force" className="hud-hoverable"
-                        onClick={() => setConfirm({ pid: p.pid, force: true, at: Date.now() })}
+                        onClick={() => setConfirm({ pid: p.pid, startTime: p.startTime, force: true, at: Date.now() })}
                         style={{ ...st.procBtn, color: th.crit }}>{t('forceQuitProc', lang)}</button>
                     </>
                   )}
