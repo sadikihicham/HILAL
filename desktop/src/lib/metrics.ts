@@ -56,10 +56,9 @@ export type Proc = {
   isSelf: boolean;
   runTime: number;
   status: string;
-  /** Date de démarrage (secondes epoch). C'est l'IDENTITÉ du processus : elle est
-   *  renvoyée à l'arrêt pour que le backend refuse d'agir si le PID a été réattribué
-   *  entre l'affichage et le clic. */
   startTime: number;
+  /** Identité native opaque. Son absence interdit l’arrêt. */
+  processIdentity: string | null;
 };
 
 export type ProcList = {
@@ -94,14 +93,14 @@ export async function fetchProcesses(
 }
 
 /** ⚠️ Seule fonction de HILAL qui MODIFIE l'état de la machine.
- *  `startTime` vient de la ligne AFFICHÉE : le backend refuse si le PID désigne
+ *  `processIdentity` vient de la ligne confirmée : le backend refuse si le PID désigne
  *  désormais un autre processus (la liste a jusqu'à 2 s de retard). */
 export async function killProcess(
   pid: number,
   force: boolean,
-  startTime: number,
+  processIdentity: string,
 ): Promise<KillOutcome> {
-  return invoke<KillOutcome>('kill_process', { pid, force, startTime });
+  return invoke<KillOutcome>('kill_process', { pid, force, processIdentity });
 }
 
 export const setTrayLabel = (title: string | null, tooltip: string) =>

@@ -9,6 +9,7 @@
 
 mod energy;
 mod procs;
+mod process_identity;
 #[cfg(target_os = "macos")]
 mod smc;
 mod thermal;
@@ -281,22 +282,20 @@ fn list_processes(
 /// ⚠️ Seule commande de HILAL qui modifie l'état de la machine. La confirmation est
 /// portée par l'interface ; ici on se contente de rafraîchir la table (le PID peut
 /// avoir disparu depuis l'affichage) puis de transmettre la demande au système.
-/// `start_time` = la date de démarrage que l'interface AFFICHAIT pour ce PID. Elle est
-/// exigée : sans elle, « tuer le PID 4711 » peut viser un processus qui a hérité du numéro
-/// entre l'affichage et le clic (la liste a jusqu'à 2 s de retard).
+/// L’identité native est celle de la ligne confirmée dans l’interface.
 #[tauri::command(async)]
 fn kill_process(
     state: tauri::State<AppState>,
     pid: u32,
     force: bool,
-    start_time: u64,
+    process_identity: String,
 ) -> procs::KillOutcome {
     let mut s = state.0.lock().unwrap_or_else(|e| e.into_inner());
     s.system.refresh_processes(
         sysinfo::ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]),
         true,
     );
-    procs::kill(&s.system, pid, force, start_time)
+    procs::kill(&s.system, pid, force, &process_identity)
 }
 
 fn main() {

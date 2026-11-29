@@ -39,10 +39,9 @@ pub struct ProcInfo {
     pub is_self: bool,
     pub run_time: u64,
     pub status: String,
-    /// Date de démarrage (secondes epoch). Sert d'IDENTITÉ du processus : le frontend la
-    /// renvoie lors d'un arrêt, et le backend refuse d'agir si elle a changé — un PID
-    /// réattribué entre l'affichage et le clic désignerait un AUTRE processus.
+    /// Date de démarrage en secondes (métadonnée), puis identité native d’arrêt.
     pub start_time: u64,
+    pub process_identity: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -97,6 +96,11 @@ impl ProcSampler {
         let elapsed = self.last.map(|t| (now - t).as_secs_f64()).unwrap_or(0.0);
         self.last = Some(now);
 
+        // Guard the actual rolling sample, not just the later display snapshot.
+        // A PID discovered during this refresh becomes actionable on the next poll.
+        let mut identities: std::collections::HashMap<_, _> = system.processes().keys()
+            .filter_map(|pid| crate::process_identity::read(pid.as_u32()).map(|identity| (*pid, identity)))
+            .collect();
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
 
         let self_pid = sysinfo::get_current_pid().ok();
@@ -148,6 +152,7 @@ impl ProcSampler {
                     run_time: proc.run_time(),
                     status: proc.status().to_string(),
                     start_time: proc.start_time(),
+                    process_identity: None,
                 })
             })
             .collect();
@@ -155,6 +160,35 @@ impl ProcSampler {
         let matched = items.len();
         sort_items(&mut items, sort);
         items.truncate(limit.clamp(1, 500));
+        // Bracket a fresh snapshot of the visible rows. The rolling sampler can
+        // still describe the previous owner of a PID when the token is read.
+        let mut visible = sysinfo::System::new();
+        let pids: Vec<_> = items.iter().map(|item| Pid::from_u32(item.pid)).collect();
+        visible.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&pids),
+            true,
+            ProcessRefreshKind::nothing().with_user(UpdateKind::Always),
+        );
+
+        for item in &mut items {
+            let pid = Pid::from_u32(item.pid);
+            let Some(proc) = visible.process(pid) else { continue };
+            let Some(identity) = stable_identity(identities.remove(&pid), crate::process_identity::read(item.pid))
+            else {
+                continue;
+            };
+            // The actionable identity and its display fields come from the same
+            // verified snapshot. Keep the rolling sampler for performance counters.
+            item.name = proc.name().to_string_lossy().into_owned();
+            item.start_time = proc.start_time();
+            item.user = proc.user_id()
+                .and_then(|uid| self.users.get_user_by_id(uid))
+                .map(|user| user.name().to_owned());
+            item.mine = my_uid.as_ref().zip(proc.user_id()).is_some_and(|(a, b)| a == b);
+            item.run_time = proc.run_time();
+            item.status = proc.status().to_string();
+            item.process_identity = Some(identity);
+        }
 
         ProcList {
             total,
@@ -163,6 +197,10 @@ impl ProcSampler {
             energy_measured: crate::energy::MEASURED,
         }
     }
+}
+
+fn stable_identity(before: Option<String>, after: Option<String>) -> Option<String> {
+    before.filter(|identity| after.as_ref() == Some(identity))
 }
 
 fn sort_items(items: &mut [ProcInfo], sort: &str) {
@@ -193,15 +231,8 @@ pub struct KillOutcome {
     pub reason: String,
 }
 
-/// `expected_start` = la date de démarrage que le frontend AFFICHAIT. Elle transforme
-/// « tue le PID 4711 » en « tue le processus que l'utilisateur a vu ».
-///
-/// 🪤 Rafraîchir le PID avant de tirer ne protège de RIEN : `sysinfo` détecte le
-/// recyclage et REMPLACE l'entrée par le nouveau processus. Le refresh n'attrape donc que
-/// la disparition, jamais la substitution — on tuerait le remplaçant en annonçant un
-/// succès. Limite assumée : la granularité est la seconde, deux processus nés dans la même
-/// seconde sur le même PID resteraient indiscernables (cas de laboratoire).
-pub fn kill(system: &sysinfo::System, pid: u32, force: bool, expected_start: u64) -> KillOutcome {
+/// Compare l’identité native en direct juste avant de demander l’arrêt.
+pub fn kill(system: &sysinfo::System, pid: u32, force: bool, expected_identity: &str) -> KillOutcome {
     let key = Pid::from_u32(pid);
     if sysinfo::get_current_pid().ok() == Some(key) {
         // Se tuer soi-même ferait disparaître la fenêtre sans un mot. Ce n'est pas une
@@ -212,18 +243,13 @@ pub fn kill(system: &sysinfo::System, pid: u32, force: bool, expected_start: u64
     let Some(proc) = system.process(key) else {
         return KillOutcome { ok: false, reason: "killGone".into() };
     };
-    // 🔴 Audit du 2026-09-04, constat 10 : une date à zéro DÉSACTIVAIT la garde
-    // ci-dessous. L'interface transmet toujours la vraie date, mais l'invariant vivait
-    // dans un commentaire et non dans le code — une commande destructive ne doit pas
-    // offrir de mode « sans vérification » à qui sait la demander. On refuse désormais,
-    // au lieu de tuer à l'aveugle.
-    if expected_start == 0 {
-        return KillOutcome { ok: false, reason: "killNoStart".into() };
+    if expected_identity.is_empty() {
+        return KillOutcome { ok: false, reason: "killNoIdentity".into() };
     }
-    // Le PID a été réattribué entre l'affichage et le clic : ce n'est plus le même
-    // processus. On s'abstient et on le DIT, plutôt que de tuer un innocent en annonçant
-    // « arrêté ».
-    if proc.start_time() != expected_start {
+    let Some(identity) = crate::process_identity::read(pid) else {
+        return KillOutcome { ok: false, reason: "killNoIdentity".into() };
+    };
+    if identity != expected_identity {
         return KillOutcome { ok: false, reason: "killChanged".into() };
     }
     if force {
@@ -252,46 +278,57 @@ mod tests {
             pid, name: name.into(), cpu, mem,
             disk_read: 0, disk_write: 0, watts,
             user: None, mine: true, is_self: false, run_time: 0, status: "Run".into(),
-            start_time: 0,
+            start_time: 0, process_identity: None,
         }
     }
 
+    #[test]
+    fn identity_must_survive_the_snapshot() {
+        let original = || Some("original".to_owned());
+        assert_eq!(stable_identity(original(), original()), original());
+        assert_eq!(stable_identity(original(), Some("replacement".into())), None);
+        assert_eq!(stable_identity(original(), None), None);
+        assert_eq!(stable_identity(None, original()), None);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]
     fn un_pid_reattribue_n_est_pas_tue() {
         // Il faut un processus RÉEL qui ne soit pas nous-mêmes : la garde anti-suicide
         // s'exécute avant celle-ci et masquerait le résultat. On engendre donc un enfant,
         // et on l'arrête proprement à la fin quoi qu'il arrive.
-        let mut enfant = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("impossible de lancer le processus témoin");
+        #[cfg(target_os = "windows")]
+        let mut program = {
+            let mut command = std::process::Command::new("powershell.exe");
+            command.args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 30"]);
+            command
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut program = {
+            let mut command = std::process::Command::new("sleep");
+            command.arg("30");
+            command
+        };
+        let mut enfant = program.spawn().expect("impossible de lancer le processus témoin");
         let pid = enfant.id();
 
         let mut system = sysinfo::System::new();
         system.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
-        let vraie_date = system
-            .process(Pid::from_u32(pid))
-            .expect("le témoin doit être visible")
-            .start_time();
+        // Le PID et la seconde de démarrage visibles restent identiques. Seule
+        // l’identité native présentée à la commande correspond à une autre instance.
+        let identity = crate::process_identity::read(pid).expect("identité du témoin");
+        let wrong_identity = format!("{identity}:previous");
+        for force in [false, true] {
+            for (token, reason) in [(wrong_identity.as_str(), "killChanged"), ("", "killNoIdentity")] {
+                let refusal = kill(&system, pid, force, token);
+                assert!(!refusal.ok);
+                assert_eq!(refusal.reason, reason);
+                assert!(enfant.try_wait().unwrap().is_none(), "le témoin doit rester vivant");
+            }
+        }
 
-        // Date qui ne correspond pas = PID réattribué depuis l'affichage -> refus.
-        let refus = kill(&system, pid, true, vraie_date.wrapping_add(1));
-        assert!(!refus.ok, "un PID réattribué ne doit pas être tué");
-        assert_eq!(refus.reason, "killChanged");
-        assert!(enfant.try_wait().unwrap().is_none(), "le témoin doit être VIVANT");
-
-        // 🔴 Audit du 2026-09-04, constat 10 : une date à ZÉRO désactivait la garde
-        // ci-dessus, offrant un mode « tue sans vérifier » à qui appelait la commande
-        // directement. Le témoin doit rester vivant, et la raison doit être explicite
-        // — surtout pas `killChanged`, qui ferait croire à une réattribution de PID.
-        let sans_date = kill(&system, pid, true, 0);
-        assert!(!sans_date.ok, "une date de démarrage nulle ne doit rien tuer");
-        assert_eq!(sans_date.reason, "killNoStart");
-        assert!(enfant.try_wait().unwrap().is_none(), "le témoin doit être VIVANT");
-
-        // La bonne date, elle, laisse passer : la garde ne bloque pas l'usage légitime.
-        let ok = kill(&system, pid, true, vraie_date);
-        assert!(ok.ok, "la date correcte doit autoriser l'arrêt : {}", ok.reason);
+        let ok = kill(&system, pid, true, &identity);
+        assert!(ok.ok, "l’identité correcte doit autoriser l’arrêt : {}", ok.reason);
         let _ = enfant.wait();
     }
 
