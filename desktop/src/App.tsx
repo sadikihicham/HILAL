@@ -135,11 +135,11 @@ const mockMetrics = (): Metrics => {
 // la colonne « mesuré » ; une ligne à null illustre la bascule vers l'estimation.
 const mockProcs = (sort: ProcSort, filter: string): ProcList => {
   const base: Proc[] = [
-    { pid: 412, name: 'firefox', cpu: 62.4, mem: 1.8 * 2 ** 30, diskRead: 120e3, diskWrite: 40e3, watts: 3.2, user: 'sadiki', mine: true, isSelf: false, runTime: 7200, status: 'Run', startTime: 1_700_000_000 - 7200 },
-    { pid: 980, name: 'node', cpu: 31.7, mem: 640 * 2 ** 20, diskRead: 2e6, diskWrite: 5e5, watts: 1.4, user: 'sadiki', mine: true, isSelf: false, runTime: 1800, status: 'Run', startTime: 1_700_000_000 - 1800 },
-    { pid: 143, name: 'WindowServer', cpu: 12.2, mem: 420 * 2 ** 20, diskRead: 0, diskWrite: 0, watts: 0.9, user: 'root', mine: false, isSelf: false, runTime: 86400, status: 'Run', startTime: 1_700_000_000 - 86400 },
-    { pid: 1, name: 'launchd', cpu: 0.1, mem: 24 * 2 ** 20, diskRead: 0, diskWrite: 0, watts: null, user: 'root', mine: false, isSelf: false, runTime: 86400, status: 'Sleep', startTime: 1_700_000_000 - 86400 },
-    { pid: 7788, name: 'hilal-desktop', cpu: 1.9, mem: 120 * 2 ** 20, diskRead: 0, diskWrite: 0, watts: 0.2, user: 'sadiki', mine: true, isSelf: true, runTime: 300, status: 'Run', startTime: 1_700_000_000 - 300 },
+    { pid: 412, name: 'firefox', cpu: 62.4, mem: 1.8 * 2 ** 30, diskRead: 120e3, diskWrite: 40e3, watts: 3.2, user: 'sadiki', mine: true, isSelf: false, runTime: 7200, status: 'Run', startTime: 1_700_000_000 - 7200, processIdentity: 'demo-412' },
+    { pid: 980, name: 'node', cpu: 31.7, mem: 640 * 2 ** 20, diskRead: 2e6, diskWrite: 5e5, watts: 1.4, user: 'sadiki', mine: true, isSelf: false, runTime: 1800, status: 'Run', startTime: 1_700_000_000 - 1800, processIdentity: 'demo-980' },
+    { pid: 143, name: 'WindowServer', cpu: 12.2, mem: 420 * 2 ** 20, diskRead: 0, diskWrite: 0, watts: 0.9, user: 'root', mine: false, isSelf: false, runTime: 86400, status: 'Run', startTime: 1_700_000_000 - 86400, processIdentity: 'demo-143' },
+    { pid: 1, name: 'launchd', cpu: 0.1, mem: 24 * 2 ** 20, diskRead: 0, diskWrite: 0, watts: null, user: 'root', mine: false, isSelf: false, runTime: 86400, status: 'Sleep', startTime: 1_700_000_000 - 86400, processIdentity: 'demo-1' },
+    { pid: 7788, name: 'hilal-desktop', cpu: 1.9, mem: 120 * 2 ** 20, diskRead: 0, diskWrite: 0, watts: 0.2, user: 'sadiki', mine: true, isSelf: true, runTime: 300, status: 'Run', startTime: 1_700_000_000 - 300, processIdentity: 'demo-7788' },
   ];
   const needle = filter.trim().toLowerCase();
   const items = base.filter((p) => !needle || p.name.toLowerCase().includes(needle) || String(p.pid).includes(needle));
@@ -561,13 +561,13 @@ const PROC_COLS: { id: ProcSort; key: string }[] = [
 function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyPid, notice }: {
   c: Ctx; procs: ProcList | null; sort: ProcSort; filter: string;
   onSort: (s: ProcSort) => void; onFilter: (v: string) => void;
-  onKill: (pid: number, force: boolean, startTime: number) => void;
+  onKill: (pid: number, force: boolean, processIdentity: string) => void;
   busyPid: number | null; notice: string | null;
 }) {
   const { st, th, ac, lang } = c;
   // Confirmation À DEUX TEMPS, portée par la ligne elle-même. Pas de `window.confirm` :
   // une modale native bloque le webview et gèlerait le sondage en arrière-plan.
-  const [confirm, setConfirm] = useState<{ pid: number; startTime: number; force: boolean; at: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ pid: number; processIdentity: string; force: boolean; at: number } | null>(null);
   const [openPid, setOpenPid] = useState<number | null>(null);
 
   const sortBtn = (id: ProcSort, label: string) => (
@@ -609,11 +609,12 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
           const critical = isCriticalProcess(p.name, p.pid);
           const cpuFrac = clamp01(p.cpu / 100);
           const io = p.diskRead + p.diskWrite;
-          const pending = confirm?.pid === p.pid && confirm.startTime === p.startTime;
+          const identity = p.processIdentity;
+          const pending = confirm?.pid === p.pid && confirm.processIdentity === identity;
           const open = openPid === p.pid;
           const warn = critical || !p.mine;
           return (
-            <div key={`${p.pid}:${p.startTime}`} style={st.procRowWrap}>
+            <div key={`${p.pid}:${identity ?? p.startTime}`} style={st.procRowWrap}>
               <div className="hud-row" style={st.procRow}>
                 <button className="hud-hoverable" onClick={() => setOpenPid(open ? null : p.pid)}
                   style={st.procNameBtn} title={String(p.pid)}>
@@ -651,7 +652,7 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
                           // Trop tôt après l'armement = second clic d'un double-clic, pas
                           // une décision. On l'ignore silencieusement plutôt que d'exécuter.
                           if (Date.now() - confirm.at < CONFIRM_ARM_MS) return;
-                          onKill(confirm.pid, confirm.force, confirm.startTime);
+                          onKill(confirm.pid, confirm.force, confirm.processIdentity);
                           setConfirm(null);
                         }}
                         style={{ ...st.procBtn, background: confirm.force ? th.crit : ac.acc, color: ac.onAcc }}>
@@ -666,10 +667,12 @@ function ProcessesView({ c, procs, sort, filter, onSort, onFilter, onKill, busyP
                       {/* Clés distinctes de celles de la branche « confirmer » : React
                           DÉTRUIT ces nœuds au lieu de les recycler en boutons d'arrêt. */}
                       <button key="ask-quit" className="hud-hoverable"
-                        onClick={() => setConfirm({ pid: p.pid, startTime: p.startTime, force: false, at: Date.now() })}
+                        disabled={!identity} title={!identity ? t('killNoIdentity', lang) : undefined}
+                        onClick={() => identity && setConfirm({ pid: p.pid, processIdentity: identity, force: false, at: Date.now() })}
                         style={{ ...st.procBtn, ...(warn ? { color: th.warn } : null) }}>{t('quitProc', lang)}</button>
                       <button key="ask-force" className="hud-hoverable"
-                        onClick={() => setConfirm({ pid: p.pid, startTime: p.startTime, force: true, at: Date.now() })}
+                        disabled={!identity} title={!identity ? t('killNoIdentity', lang) : undefined}
+                        onClick={() => identity && setConfirm({ pid: p.pid, processIdentity: identity, force: true, at: Date.now() })}
                         style={{ ...st.procBtn, color: th.crit }}>{t('forceQuitProc', lang)}</button>
                     </>
                   )}
@@ -985,10 +988,10 @@ export default function App() {
 
   /** ⚠️ Seule action de HILAL qui modifie la machine. La confirmation a déjà eu lieu
    *  dans la ligne concernée ; ici on exécute et on rend compte, succès comme échec. */
-  async function onKill(pid: number, force: boolean, startTime: number) {
+  async function onKill(pid: number, force: boolean, processIdentity: string) {
     setBusyPid(pid);
     try {
-      const r = await killProcess(pid, force, startTime);
+      const r = await killProcess(pid, force, processIdentity);
       setNotice(r.reason);
     } catch {
       setNotice('killDenied');

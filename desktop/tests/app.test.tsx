@@ -16,7 +16,7 @@ import pkg from '../package.json';
 const box = vi.hoisted(() => ({
   metrics: null as unknown as Metrics,
   procs: null as unknown as ProcList,
-  kills: [] as { pid: number; force: boolean; startTime: number }[],
+  kills: [] as { pid: number; force: boolean; processIdentity: string }[],
   procCalls: [] as { sort: string; filter: string }[],
   tray: [] as { title: string | null; tooltip: string }[],
   trayVisible: true,
@@ -29,8 +29,8 @@ vi.mock('../src/lib/metrics', () => ({
     box.procCalls.push({ sort, filter });
     return box.procs;
   },
-  killProcess: async (pid: number, force: boolean, startTime: number) => {
-    box.kills.push({ pid, force, startTime });
+  killProcess: async (pid: number, force: boolean, processIdentity: string) => {
+    box.kills.push({ pid, force, processIdentity });
     return { ok: true, reason: force ? 'killForced' : 'killSent' };
   },
   setTrayLabel: async (title: string | null, tooltip: string) => { box.tray.push({ title, tooltip }); },
@@ -71,7 +71,7 @@ const makeMetrics = (over: Partial<Metrics> = {}): Metrics => ({
 const proc = (over: Partial<Proc> = {}): Proc => ({
   pid: 412, name: 'firefox', cpu: 62.4, mem: 1.8 * 2 ** 30, diskRead: 120e3, diskWrite: 40e3,
   watts: 3.2, user: 'sadiki', mine: true, isSelf: false, runTime: 7200,
-  status: 'Run', startTime: 1_700_000_000, ...over,
+  status: 'Run', startTime: 1_700_000_000, processIdentity: '9007199254740993', ...over,
 });
 
 const makeProcs = (items: Proc[] = [proc()]): ProcList =>
@@ -352,7 +352,7 @@ describe('vue Processus', () => {
 
     attendreLecture();
     fireEvent.click(screen.getByText(/Quitter ✓/));
-    expect(box.kills).toEqual([{ pid: 412, force: false, startTime: 1_700_000_000 }]);
+    expect(box.kills).toEqual([{ pid: 412, force: false, processIdentity: '9007199254740993' }]);
   });
 
   it('l’arrêt forcé annonce la perte de travail et transmet force=true', async () => {
@@ -361,17 +361,17 @@ describe('vue Processus', () => {
     expect(screen.getByText(/travail non enregistré sera perdu/)).toBeTruthy();
     attendreLecture();
     fireEvent.click(screen.getByText(/Forcer ✓/));
-    expect(box.kills).toEqual([{ pid: 412, force: true, startTime: 1_700_000_000 }]);
+    expect(box.kills).toEqual([{ pid: 412, force: true, processIdentity: '9007199254740993' }]);
   });
 
   it.each([
     { action: 'Quitter', force: false },
     { action: 'Forcer', force: true },
-  ])('« $action » exige une nouvelle confirmation quand le PID est réattribué', async ({ action, force }) => {
+  ])('« $action » exige une nouvelle confirmation si le PID est réattribué la même seconde', async ({ action, force }) => {
     await ouvrir();
     fireEvent.click(screen.getByText(action));
 
-    const replacement = proc({ name: 'nouveau processus', startTime: 1_700_000_001 });
+    const replacement = proc({ name: 'nouveau processus', processIdentity: '9007199254740994' });
     box.procs = makeProcs([replacement]);
     fireEvent.click(screen.getByText(/^Mémoire/));
     await screen.findByText(replacement.name);
@@ -383,7 +383,18 @@ describe('vue Processus', () => {
 
     attendreLecture();
     fireEvent.click(screen.getByText(`${action} ✓`));
-    expect(box.kills).toEqual([{ pid: replacement.pid, force, startTime: replacement.startTime }]);
+    expect(box.kills).toEqual([{ pid: replacement.pid, force, processIdentity: replacement.processIdentity }]);
+  });
+
+  it('désactive les deux actions si l’identité native est indisponible', async () => {
+    box.procs = makeProcs([proc({ processIdentity: null })]);
+    await ouvrir();
+    for (const action of ['Quitter', 'Forcer']) {
+      const button = screen.getByRole<HTMLButtonElement>('button', { name: action });
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(box.kills).toHaveLength(0);
   });
 
   it('annuler une confirmation n’envoie rien', async () => {
@@ -507,13 +518,13 @@ describe('la confirmation d’arrêt ne doit pas pouvoir être contournée', () 
     fireEvent.click(screen.getByText('Quitter'));
     avancer(900);
     fireEvent.click(screen.getByText(/Quitter ✓/));
-    expect(box.kills).toEqual([{ pid: 412, force: false, startTime: 1_700_000_000 }]);
+    expect(box.kills).toEqual([{ pid: 412, force: false, processIdentity: '9007199254740993' }]);
   });
 
   // Sans cette transmission, le backend ne peut pas refuser un PID réattribué : toute la
   // garde TOCTOU serait rompue côté frontend, silencieusement.
-  it('la date de démarrage AFFICHÉE est transmise au backend', async () => {
-    box.procs = makeProcs([proc({ pid: 4711, name: 'slack', startTime: 1_699_000_042 })]);
+  it('l’identité native affichée est transmise sans perte au backend', async () => {
+    box.procs = makeProcs([proc({ pid: 4711, name: 'slack', processIdentity: '18446744073709551615' })]);
     render(<App />);
     await charge();
     fireEvent.click(screen.getByTitle('Processus'));
@@ -521,7 +532,7 @@ describe('la confirmation d’arrêt ne doit pas pouvoir être contournée', () 
     fireEvent.click(screen.getByText('Quitter'));
     avancer(900);
     fireEvent.click(screen.getByText(/Quitter ✓/));
-    expect(box.kills).toEqual([{ pid: 4711, force: false, startTime: 1_699_000_042 }]);
+    expect(box.kills).toEqual([{ pid: 4711, force: false, processIdentity: '18446744073709551615' }]);
   });
 
   it('« Annuler » reste immédiat : rien de destructif à protéger', async () => {
