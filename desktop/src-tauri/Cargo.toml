@@ -1,6 +1,6 @@
 [package]
 name = "hilal-desktop"
-version = "1.4.0"
+version = "1.4.1"
 description = "HILAL Desktop — moniteur matériel PC, 100% local"
 authors = ["Hicham Sadiki"]
 edition = "2021"
