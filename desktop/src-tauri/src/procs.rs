@@ -291,16 +291,25 @@ mod tests {
         assert_eq!(stable_identity(None, original()), None);
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]
     fn un_pid_reattribue_n_est_pas_tue() {
         // Il faut un processus RÉEL qui ne soit pas nous-mêmes : la garde anti-suicide
         // s'exécute avant celle-ci et masquerait le résultat. On engendre donc un enfant,
         // et on l'arrête proprement à la fin quoi qu'il arrive.
-        let mut enfant = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("impossible de lancer le processus témoin");
+        #[cfg(target_os = "windows")]
+        let mut program = {
+            let mut command = std::process::Command::new("powershell.exe");
+            command.args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 30"]);
+            command
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut program = {
+            let mut command = std::process::Command::new("sleep");
+            command.arg("30");
+            command
+        };
+        let mut enfant = program.spawn().expect("impossible de lancer le processus témoin");
         let pid = enfant.id();
 
         let mut system = sysinfo::System::new();
@@ -309,11 +318,13 @@ mod tests {
         // l’identité native présentée à la commande correspond à une autre instance.
         let identity = crate::process_identity::read(pid).expect("identité du témoin");
         let wrong_identity = format!("{identity}:previous");
-        for (token, reason) in [(wrong_identity.as_str(), "killChanged"), ("", "killNoIdentity")] {
-            let refusal = kill(&system, pid, true, token);
-            assert!(!refusal.ok);
-            assert_eq!(refusal.reason, reason);
-            assert!(enfant.try_wait().unwrap().is_none(), "le témoin doit rester vivant");
+        for force in [false, true] {
+            for (token, reason) in [(wrong_identity.as_str(), "killChanged"), ("", "killNoIdentity")] {
+                let refusal = kill(&system, pid, force, token);
+                assert!(!refusal.ok);
+                assert_eq!(refusal.reason, reason);
+                assert!(enfant.try_wait().unwrap().is_none(), "le témoin doit rester vivant");
+            }
         }
 
         let ok = kill(&system, pid, true, &identity);

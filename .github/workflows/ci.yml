@@ -155,3 +155,19 @@ jobs:
       # `tauri.conf.json`. L'apport de macOS est l'EXÉCUTION des tests gardés `cfg`.
       - name: cargo test (dont SMC + énergie, invisibles sous Linux)
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+  # Le test d’identité native exerce OpenProcess / GetProcessTimes sur Windows.
+  gates-desktop-rust-windows:
+    name: gates (desktop · rust Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+      - name: Tester le backend natif Windows
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
