@@ -1,4 +1,23 @@
-# HILAL Desktop
+# HILAL Desktop 1.4.1
+
+## Correctifs de la version 1.4.1
+
+- La vue d’ensemble indique désormais, en français, en anglais et en arabe, que les
+  mesures sont locales et que l’arrêt d’un processus demande une confirmation.
+  [#41](https://github.com/sadikihicham/HILAL/pull/41)
+- La confirmation suit l’identité native du processus sélectionné. Si son PID est
+  réattribué, le nouveau processus doit être confirmé séparément, même si le
+  changement arrive dans la même seconde.
+  [#42](https://github.com/sadikihicham/HILAL/pull/42) · [#43](https://github.com/sadikihicham/HILAL/pull/43)
+- Sous macOS et Linux, le signal cible l’instance vérifiée par le système. Sous
+  Windows, l’arrêt forcé vérifie et utilise le même handle.
+  [#44](https://github.com/sadikihicham/HILAL/pull/44) · [#45](https://github.com/sadikihicham/HILAL/pull/45)
+
+Sous macOS, l’arrêt est refusé si l’interface système requise est absente. Sous Linux,
+l’arrêt nécessite un noyau 5.1 ou ultérieur. Les permissions du système restent
+applicables sur les trois plateformes.
+
+## Présentation
 
 Moniteur **matériel 100 % local** pour macOS, Linux et Windows : températures et ventilateurs,
 processus les plus gourmands (avec arrêt), batterie, mémoire, disques, réseau, et une
