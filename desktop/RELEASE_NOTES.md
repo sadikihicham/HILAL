@@ -1,17 +1,14 @@
-# HILAL Desktop 1.4.1
+# HILAL Desktop 1.4.2
 
-## Correctifs de la version 1.4.1
+## Correctif du double-clic dans la vue Processus
 
-- La vue d’ensemble indique désormais, en français, en anglais et en arabe, que les
-  mesures sont locales et que l’arrêt d’un processus demande une confirmation.
-  [#41](https://github.com/sadikihicham/HILAL/pull/41)
-- La confirmation suit l’identité native du processus sélectionné. Si son PID est
-  réattribué, le nouveau processus doit être confirmé séparément, même si le
-  changement arrive dans la même seconde.
-  [#42](https://github.com/sadikihicham/HILAL/pull/42) · [#43](https://github.com/sadikihicham/HILAL/pull/43)
-- Sous macOS et Linux, le signal cible l’instance vérifiée par le système. Sous
-  Windows, l’arrêt forcé vérifie et utilise le même handle.
-  [#44](https://github.com/sadikihicham/HILAL/pull/44) · [#45](https://github.com/sadikihicham/HILAL/pull/45)
+La confirmation reste à l’emplacement de « Quitter » ou de « Forcer » après le
+premier clic. Un double-clic rapide laisse la confirmation ouverte et le processus
+actif dans les deux modes. Le bouton « Annuler » reste immédiatement disponible.
+[#47](https://github.com/sadikihicham/HILAL/pull/47)
+
+La confirmation conserve le délai minimal de 400 ms et ignore les clics multiples
+signalés par la WebView, même au-delà de ce délai.
 
 Sous macOS, l’arrêt est refusé si l’interface système requise est absente. Sous Linux,
 l’arrêt nécessite un noyau 5.1 ou ultérieur. Les permissions du système restent
