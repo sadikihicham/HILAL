@@ -364,6 +364,28 @@ describe('vue Processus', () => {
     expect(box.kills).toEqual([{ pid: 412, force: true, startTime: 1_700_000_000 }]);
   });
 
+  it.each([
+    { action: 'Quitter', force: false },
+    { action: 'Forcer', force: true },
+  ])('« $action » exige une nouvelle confirmation quand le PID est réattribué', async ({ action, force }) => {
+    await ouvrir();
+    fireEvent.click(screen.getByText(action));
+
+    const replacement = proc({ name: 'nouveau processus', startTime: 1_700_000_001 });
+    box.procs = makeProcs([replacement]);
+    fireEvent.click(screen.getByText(/^Mémoire/));
+    await screen.findByText(replacement.name);
+
+    attendreLecture();
+    expect(screen.queryByText(`${action} ✓`)).toBeNull();
+    fireEvent.click(screen.getByText(action));
+    expect(box.kills).toHaveLength(0);
+
+    attendreLecture();
+    fireEvent.click(screen.getByText(`${action} ✓`));
+    expect(box.kills).toEqual([{ pid: replacement.pid, force, startTime: replacement.startTime }]);
+  });
+
   it('annuler une confirmation n’envoie rien', async () => {
     await ouvrir();
     fireEvent.click(screen.getByText('Forcer'));
