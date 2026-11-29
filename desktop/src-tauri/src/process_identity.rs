@@ -3,7 +3,7 @@
 pub fn read(pid: u32) -> Option<String> {
     use std::ffi::{c_int, c_void};
 
-    // XNU <sys/proc_info.h>: PROC_PIDUNIQIDENTIFIERINFO (17).
+    // XNU <sys/proc_info_private.h>: PROC_PIDUNIQIDENTIFIERINFO (17).
     #[repr(C)]
     #[derive(Default)]
     struct UniqueIdentifier {
@@ -11,7 +11,7 @@ pub fn read(pid: u32) -> Option<String> {
         unique_id: u64,
         parent_unique_id: u64,
         pid_version: i32,
-        reserved: u32,
+        original_parent_pid_version: i32,
         reserved3: u64,
         reserved4: u64,
     }

@@ -170,16 +170,21 @@ impl ProcSampler {
 
         for (item, identity) in items.iter_mut().zip(identities) {
             let Some(proc) = visible.process(Pid::from_u32(item.pid)) else { continue };
-            let user = proc.user_id().and_then(|uid| self.users.get_user_by_id(uid));
-            let mine = my_uid.as_ref().zip(proc.user_id()).is_some_and(|(a, b)| a == b);
-            if item.name != proc.name().to_string_lossy()
-                || item.start_time != proc.start_time()
-                || item.user.as_deref() != user.map(|entry| entry.name())
-                || item.mine != mine
-            {
+            let Some(identity) = stable_identity(identity, crate::process_identity::read(item.pid))
+            else {
                 continue;
-            }
-            item.process_identity = stable_identity(identity, crate::process_identity::read(item.pid));
+            };
+            // The actionable identity and its display fields come from the same
+            // verified snapshot. Keep the rolling sampler for performance counters.
+            item.name = proc.name().to_string_lossy().into_owned();
+            item.start_time = proc.start_time();
+            item.user = proc.user_id()
+                .and_then(|uid| self.users.get_user_by_id(uid))
+                .map(|user| user.name().to_owned());
+            item.mine = my_uid.as_ref().zip(proc.user_id()).is_some_and(|(a, b)| a == b);
+            item.run_time = proc.run_time();
+            item.status = proc.status().to_string();
+            item.process_identity = Some(identity);
         }
 
         ProcList {
